@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shop Bot Dashboard</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#f2f3f5;--card:#fff;--text:#2e3338;--mut:#6d7178;--line:#d9dbe0;--pri:#5865f2;--ok:#248046;--bad:#d83c3e;--in:#f2f3f5;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#1e1f22;--card:#2b2d31;--text:#dbdee1;--mut:#949ba4;--line:#3f4147;--in:#1e1f22;--pri:#7983f5}}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#app{max-width:640px;margin:0 auto;padding:0 12px 60px}
+header{position:sticky;top:0;background:var(--bg);padding:10px 0 6px;z-index:5}
+nav{display:flex;gap:6px;overflow-x:auto;padding:8px 0}
+nav button{flex:none;padding:8px 14px;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:20px;font:inherit}
+nav button.on{background:var(--pri);border-color:var(--pri);color:#fff}
+h1{font-size:20px;margin:0}h2{font-size:17px;margin:18px 0 8px}
+.row{display:flex;align-items:center;gap:8px}.grow{flex:1;min-width:0}.mut{color:var(--mut);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--bad)}.dot.on{background:var(--ok)}
+.btn,.ic,.lnk{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:9px 14px}
+.btn.pri{background:var(--pri);border-color:var(--pri);color:#fff}.btn.bad,.ic.bad{color:var(--bad)}.btn.ok{background:var(--ok);border-color:var(--ok);color:#fff}
+.ic{padding:8px 11px}.lnk{border:0;background:none;color:var(--mut);padding:4px}
+.btn[disabled]{opacity:.5}
+input,select,textarea{width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--in);color:var(--text);font:inherit;margin:3px 0}
+textarea{min-height:120px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+label{display:block;font-size:12px;color:var(--mut);margin-top:6px}
+label.chk{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--text)}label.chk input{width:auto}
+.g4{display:grid;grid-template-columns:repeat(2,1fr);gap:0 8px}
+.item{border-top:1px solid var(--line);padding:10px 0}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.stats .card{margin:0}.stats b{font-size:20px}
+.okc{color:var(--ok)}.badc{color:var(--bad)}
+.badge{display:inline-block;padding:2px 8px;border-radius:10px;background:var(--in);border:1px solid var(--line);font-size:12px}
+.em{width:20px;height:20px;vertical-align:-4px}
+.emg{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px}
+.emg button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text);font-size:11px;word-break:break-all}
+.emg img{width:36px;height:36px}
+.login{margin-top:20vh}.err{color:var(--bad)}
+#pick{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;display:flex;align-items:flex-end}
+#pick>div{background:var(--bg);width:100%;max-height:80vh;overflow:auto;border-radius:14px 14px 0 0;padding:12px 12px calc(12px + env(safe-area-inset-bottom,0px))}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ok);color:#fff;padding:10px 16px;border-radius:20px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:30;max-width:90%}
+#toast.bad{background:var(--bad)}#toast.show{opacity:1}
+pre{white-space:pre-wrap;margin:0;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const $=(s,r=document)=>r.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const TABS=[["home","Home"],["catalog","Catalog"],["tickets","Tickets"],["panels","Panels"],["orders","Orders"],["emojis","Emojis"],["settings","Settings"]];
+let S=null,tab="home",ed=null,pickCb=null;
+
+function toast(m,bad){let t=$("#toast");if(!t){t=document.createElement("div");t.id="toast";document.body.appendChild(t)}
+  t.textContent=m;t.className=bad?"bad show":"show";clearTimeout(toast.t);toast.t=setTimeout(()=>t.className=bad?"bad":"",3500)}
+async function api(op,data={}){
+  const r=await fetch("/api",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({op,...data})});
+  const j=await r.json().catch(()=>({error:"Bad response"}));
+  if(r.status===401&&op!=="login"){S=null;login();throw new Error("Logged out")}
+  if(!r.ok)throw new Error(j.error||"Error");return j}
+async function load(){const r=await fetch("/api?op=state");
+  if(r.status===401){S=null;login();return false}
+  const j=await r.json();if(!r.ok)throw new Error(j.error||"Error");S=j;return true}
+async function run(fn,ok){try{await fn();if(ok)toast(ok)}catch(e){if(e.message!=="Logged out")toast(e.message,true)}}
+const cmd=(c,m)=>run(()=>api("cmd",{cmd:c}),m||"Sent to the bot. It reacts within a few seconds.");
+
+/* helpers */
+function em(s){const m=/^<(a?):(\w+):(\d+)>$/.exec(s||"");
+  return m?`<img class="em" src="https://cdn.discordapp.com/emojis/${m[3]}.${m[1]?"gif":"webp"}?size=48" alt="">`:esc(s||"")}
+const n4=x=>+(+x).toFixed(4);
+const fmtPrice=it=>{let p="₹"+n4(it.price);if(it.price_max)p+=" – ₹"+n4(it.price_max);const per=it.per||1;
+  if(per===1000)p+="/k";else if(per>1)p+="/"+per;return p};
+const stockTxt=s=>s===-1?"unlimited":s>0?s+" in stock":"sold out";
+const when=t=>t?new Date(t*1000).toLocaleString():"";
+const chName=id=>{const c=((S.meta||{}).channels||[]).find(c=>c.id===String(id));return c?"#"+c.name:"channel "+id};
+const chanOpts=()=>((S.meta||{}).channels||[]).map(c=>`<option value="${c.id}">#${esc(c.name)}${c.category?" · "+esc(c.category):""}</option>`).join("");
+function parseLine(l){const p=l.split("|").map(x=>x.trim());if(p.length<2||!p[0])throw"use: name | price | stock | per";
+  const m=/^(\d+(?:\.\d+)?)(?:[-–](\d+(?:\.\d+)?))?$/.exec(p[1].replace(/[^\d.\-–]/g,""));if(!m)throw"bad price";
+  const it={name:p[0],price:+m[1],stock:-1,per:1,desc:""};
+  if(m[2]){if(+m[2]<=it.price)throw"bad range";it.price_max=+m[2]}
+  if(p[2]){const w=p[2].toLowerCase();it.stock=["unlimited","unl","inf","∞","-1"].includes(w)?-1:["out","sold","soldout","oos"].includes(w)?0:parseInt(w,10);
+    if(isNaN(it.stock)||it.stock<-1)throw"bad stock"}
+  if(p[3]){it.per=parseInt(p[3],10);if(!(it.per>=1))throw"bad per"}return it}
+const itemLine=it=>`${it.name} | ${it.price}${it.price_max?"-"+it.price_max:""} | ${it.stock===-1?"unlimited":it.stock} | ${it.per||1}`;
+
+/* shell */
+function login(msg){$("#app").innerHTML=`<div class="login card"><h1>Shop Bot</h1><p class="mut">Dashboard login</p>
+<input id="pw" type="password" placeholder="Password" autocomplete="current-password"><button class="btn pri" data-a="login" style="width:100%;margin-top:8px">Log in</button><p class="err">${esc(msg||"")}</p></div>`}
+function render(){if(!S)return;
+  const v={home:vHome,catalog:vCatalog,tickets:vTickets,panels:vPanels,orders:vOrders,emojis:vEmojis,settings:vSettings}[tab]();
+  $("#app").innerHTML=`<header><div class="row"><h1 class="grow">Shop Bot</h1><span class="dot ${S.online?"on":""}"></span>
+<span class="mut">${S.online?"Bot online":"Bot offline"}</span><button class="lnk" data-a="logout">Log out</button></div>
+<nav>${TABS.map(([k,t])=>`<button class="${k===tab?"on":""}" data-a="tab" data-t="${k}">${t}${k==="tickets"&&(S.tickets||[]).length?" ("+S.tickets.length+")":""}</button>`).join("")}</nav></header><main>${v}</main>`}
+
+/* home */
+function vHome(){const o=S.orders||[],today=new Date().toDateString();
+  const sum=a=>a.reduce((s,x)=>s+(+x.total||0),0);
+  const low=[];(S.catalog||[]).forEach(c=>c.items.forEach(i=>{if(i.stock>=0&&i.stock<=3)low.push(`${c.name}: ${i.name} (${i.stock===0?"sold out":i.stock+" left"})`)}));
+  return `<div class="stats"><div class="card"><div class="mut">Bot</div><b class="${S.online?"okc":"badc"}">${S.online?"Online":"Offline"}</b></div>
+<div class="card"><div class="mut">Open tickets</div><b>${(S.tickets||[]).length}</b></div>
+<div class="card"><div class="mut">Revenue today</div><b>₹${n4(sum(o.filter(x=>new Date(x.time*1000).toDateString()===today)))}</b></div>
+<div class="card"><div class="mut">All orders</div><b>${o.length} · ₹${n4(sum(o))}</b></div></div>
+${S.online?"":`<p class="mut">The bot is not connected. Start it on your PC or server. Changes you save here apply as soon as it is running.</p>`}
+<h2>Low stock</h2><div class="card">${low.length?low.map(esc).join("<br>"):'<span class="mut">Nothing running low.</span>'}</div>
+<h2>Bot activity</h2><div class="card">${(S.log||[]).length?(S.log).slice(0,12).map(l=>`<div class="mut">${when(l.t)}</div><div>${esc(l.msg)}</div>`).join("<hr style='border:0;border-top:1px solid var(--line)'>"):'<span class="mut">No activity yet.</span>'}</div>`}
+
+/* catalog */
+function vCatalog(){if(ed&&ed.kind==="cat")return vCatEdit();
+  const L=S.catalog||[];
+  return `<div class="row"><h2 class="grow">Catalog</h2><button class="btn pri" data-a="cat-new">+ Category</button></div>
+${L.length?L.map((c,i)=>`<div class="card row"><div class="grow"><b>${em(c.emoji)} ${esc(c.name)}</b><div class="mut">${c.items.length} products</div></div>
+<button class="ic" data-a="cat-up" data-i="${i}">↑</button><button class="ic" data-a="cat-dn" data-i="${i}">↓</button><button class="btn" data-a="cat-edit" data-i="${i}">Edit</button></div>`).join(""):'<p class="mut">No categories yet. Add one.</p>'}
+<p class="mut">The same categories appear in the product dropdown and in the ticket dropdown.</p>`}
+function itemRow(it,i){const d=(f,v,ph,im)=>`<input ${im?`inputmode="${im}"`:""} data-f="${f}" data-i="${i}" value="${esc(v)}" placeholder="${ph||""}">`;
+  return `<div class="item"><div class="row">${d("name",it.name,"Product name").replace("<input",'<input class="grow"')}<button class="ic bad" data-a="item-del" data-i="${i}">✕</button></div>
+<div class="g4"><label>Price (₹)${d("price",it.price,"","decimal")}</label><label>Range top (optional)${d("price_max",it.price_max||"","","decimal")}</label>
+<label>Per (1, 1000 = /k)${d("per",it.per||1,"","numeric")}</label><label>Stock (-1 unlimited, 0 sold out)${d("stock",it.stock,"","numeric")}</label></div>${d("desc",it.desc||"","Details (optional)")}</div>`}
+function vCatEdit(){const c=ed.cat;
+  return `<div class="row"><h2 class="grow">${ed.old?"Edit":"New"} category</h2><button class="lnk" data-a="ed-cancel">Cancel</button></div>
+<div class="card"><label>Name</label><input data-f="name" value="${esc(c.name)}">
+<label>Description</label><input data-f="desc" value="${esc(c.desc||"")}">
+<label>Emoji (name from your server, or paste code)</label><div class="row"><input class="grow" id="ce" data-f="emoji" value="${esc(c.emoji||"")}"><span>${em(c.emoji)}</span><button class="btn" data-a="pick" data-t="ce">Pick</button></div></div>
+<div class="row"><h2 class="grow">Products</h2><button class="btn" data-a="bulk">${ed.bulk!=null?"Close bulk":"Bulk edit"}</button><button class="btn" data-a="item-add">+ Add</button></div>
+${ed.bulk!=null?`<div class="card"><div class="mut">One product per line: name | price | stock | per. Stock: number, unlimited or out. Price range: 1.2-1.7</div>
+<textarea id="bulk">${esc(ed.bulk)}</textarea><button class="btn pri" data-a="bulk-apply">Apply</button></div>`:`<div class="card">${c.items.length?c.items.map(itemRow).join(""):'<span class="mut">No products yet.</span>'}</div>`}
+<div class="row" style="margin-top:12px"><button class="btn pri grow" data-a="cat-save">Save category</button>${ed.old?'<button class="btn bad" data-a="cat-del">Delete</button>':""}</div>`}
+async function saveCat(){const c=ed.cat;if(!String(c.name||"").trim())throw new Error("Name is required");
+  const seen=new Set(),items=c.items.map((it,k)=>{const o={name:String(it.name||"").trim(),price:parseFloat(it.price),stock:parseInt(it.stock,10),per:parseInt(it.per,10)||1,desc:String(it.desc||"")};
+    if(!o.name)throw new Error("Product "+(k+1)+" needs a name");if(seen.has(o.name.toLowerCase()))throw new Error("Duplicate product: "+o.name);seen.add(o.name.toLowerCase());
+    if(!(o.price>0))throw new Error(o.name+": price must be above 0");if(isNaN(o.stock)||o.stock<-1)throw new Error(o.name+": bad stock");
+    const pm=parseFloat(it.price_max);if(pm>0){if(pm<=o.price)throw new Error(o.name+": range top must be above price");o.price_max=pm}return o});
+  if(items.length>25)throw new Error("Max 25 products per category");
+  await api("upsert",{key:"catalog",old:ed.old,item:{name:c.name.trim(),desc:c.desc||"",emoji:(c.emoji||"").trim(),items}})}
+
+/* tickets */
+function vTickets(){const L=S.tickets||[];const gid=(S.meta||{}).guild_id;
+  return `<h2>Open tickets</h2>${L.length?L.map(t=>`<div class="card"><div class="row"><b class="grow">${esc(t.user)}</b><span class="badge">${esc(t.state.replace("_"," "))}</span></div>
+<div class="mut">${esc(t.cat)} · ${when(t.created)}</div>${t.qty?`<div>${n4(t.qty)} × · ₹${n4(t.total||0)} · ${esc((t.method||"").toUpperCase())}</div>`:""}
+<div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn ok" data-a="tk-verify" data-id="${t.channel_id}">Verify payment</button>
+<button class="btn" data-a="tk-msg" data-id="${t.channel_id}">Message</button>${gid?`<a class="btn" style="text-decoration:none" href="https://discord.com/channels/${gid}/${t.channel_id}" target="_blank" rel="noopener">Open</a>`:""}
+<button class="btn bad" data-a="tk-close" data-id="${t.channel_id}">Close</button></div></div>`).join(""):'<p class="mut">No open tickets.</p>'}
+<p class="mut">Verify tells the buyer their payment is confirmed, lowers the product stock and records the order.</p>`}
+
+/* panels + ticket menu categories */
+function vPanels(){if(ed&&ed.kind==="tcat")return vTcatEdit();
+  const co=chanOpts(),P=(S.panels||[]).map(p=>({...p,kind:"ticket"})).concat((S.catalog_panels||[]).map(p=>({...p,kind:"catalog"})));
+  const T=S.categories||[];
+  return `${co?"":'<p class="mut">The bot has not reported its channels yet. Start the bot, then reload.</p>'}
+<h2>Post a ticket panel</h2><div class="card"><label>Channel</label><select id="tp-ch">${co}</select>
+<label>Title</label><input id="tp-title" value="Create a ticket"><label>Text</label><input id="tp-desc" value="Pick a category from the menu below to open a ticket.">
+<button class="btn pri" data-a="post-ticket" style="margin-top:8px">Post</button></div>
+<h2>Post a product catalog panel</h2><div class="card"><label>Channel</label><select id="cp-ch">${co}</select>
+<label>Title</label><input id="cp-title" value="Product Catalog"><label>Text</label><input id="cp-desc" value="Discover our selection of high-quality products, synced in real-time with our live stock.">
+<label>Logo image URL (optional)</label><input id="cp-th" placeholder="https://..."><label>Footer</label><input id="cp-ft" value="Select a category below to view prices">
+<button class="btn pri" data-a="post-catalog" style="margin-top:8px">Post</button></div>
+<div class="row"><h2 class="grow">Posted panels</h2><button class="btn" data-a="panels-refresh">Refresh all</button></div>
+${P.length?P.map(p=>`<div class="card row"><div class="grow"><b>${p.kind==="ticket"?"Ticket panel":"Catalog panel"}</b><div class="mut">${esc(chName(p.channel_id))} · message ${esc(p.message_id)}</div></div>
+<button class="btn bad" data-a="panel-del" data-k="${p.kind}" data-id="${p.message_id}">Delete</button></div>`).join(""):'<p class="mut">No panels posted yet.</p>'}
+<div class="row"><h2 class="grow">Ticket-only categories</h2><button class="btn pri" data-a="tcat-new">+ Add</button></div>
+<p class="mut">Extra entries in the ticket dropdown, like Fake Members with automatic pricing. Catalog categories are added to it automatically.</p>
+${T.length?T.map((c,i)=>`<div class="card row"><div class="grow"><b>${em(c.emoji)} ${esc(c.name)}</b><div class="mut">${c.price?"₹"+n4(c.price)+" per "+(c.per||1)+" "+esc(c.unit||"units"):"no price"} · ${c.auto_flow?"auto order":"manual"}</div></div>
+<button class="btn" data-a="tcat-edit" data-i="${i}">Edit</button></div>`).join(""):'<p class="mut">None.</p>'}`}
+function vTcatEdit(){const c=ed.cat;const f=(k,l,ph)=>`<label>${l}</label><input data-f="${k}" value="${esc(c[k]??"")}" placeholder="${ph||""}">`;
+  return `<div class="row"><h2 class="grow">${ed.old?"Edit":"New"} ticket category</h2><button class="lnk" data-a="ed-cancel">Cancel</button></div>
+<div class="card">${f("name","Name")}${f("desc","Description")}
+<label>Emoji</label><div class="row"><input class="grow" id="ce" data-f="emoji" value="${esc(c.emoji||"")}"><span>${em(c.emoji)}</span><button class="btn" data-a="pick" data-t="ce">Pick</button></div>
+${f("price","Price in ₹ (needed for auto order)")}${f("per","Price is for how many units","1000")}${f("unit","Unit name","members")}${f("min","Minimum order")}
+<label class="chk"><input type="checkbox" data-f="auto_flow" ${c.auto_flow?"checked":""}> Bot starts the order flow if you don't reply in time</label></div>
+<div class="row" style="margin-top:12px"><button class="btn pri grow" data-a="tcat-save">Save</button>${ed.old?'<button class="btn bad" data-a="tcat-del">Delete</button>':""}</div>`}
+async function saveTcat(){const c=ed.cat;if(!String(c.name||"").trim())throw new Error("Name is required");
+  const o={name:c.name.trim(),desc:c.desc||"",emoji:(c.emoji||"").trim(),auto_flow:!!c.auto_flow};
+  const price=parseFloat(c.price);if(price>0){o.price=price;o.per=parseInt(c.per,10)||1000;o.unit=String(c.unit||"units");const mn=parseInt(c.min,10);if(mn>0)o.min=mn}
+  if(o.auto_flow&&!o.price)throw new Error("Auto order needs a price");
+  await api("upsert",{key:"categories",old:ed.old,item:o})}
+
+/* orders, emojis, settings */
+function vOrders(){const o=S.orders||[];
+  return `<h2>Orders</h2>${o.length?o.map(x=>`<div class="card"><div class="row"><b class="grow">${esc(x.category)}</b><b>₹${n4(x.total||0)}</b></div>
+<div class="mut">${esc(x.user)} · ${esc((x.method||"").toUpperCase())}${x.qty?" · qty "+n4(x.qty):""}</div><div class="mut">${when(x.time)}</div></div>`).join(""):'<p class="mut">No verified orders yet.</p>'}`}
+function vEmojis(){const L=(S.meta||{}).emojis||[];
+  return `<div class="row"><h2 class="grow">Server emojis</h2><button class="btn" data-a="meta-refresh">Refresh</button></div>
+<p class="mut">Tap one to copy its name. Use that name in any emoji field.</p><div class="emg">${L.map(e=>`<button data-a="copy" data-s="${esc(e.name)}">${em(e.str)}<span>${esc(e.name)}${e.animated?" (anim)":""}</span></button>`).join("")||'<span class="mut">None found. Upload emojis to a server the bot is in.</span>'}</div>`}
+function vSettings(){const s=S.settings||{},m=S.meta||{},f=(k,l,ph,extra)=>`<label>${l}</label><input id="s-${k}" value="${esc(s[k]??"")}" placeholder="${esc(ph||"")}" ${extra||""}>`;
+  const pk=k=>`<div class="row"><div class="grow">${f(k,k==="bullet"?"Bullet in price lists":"Marker before sold-out items",k==="bullet"?"•":"(none)")}</div><span>${em(s[k])}</span><button class="btn" data-a="pick" data-t="s-${k}">Pick</button></div>`;
+  return `<h2>Settings</h2><div class="card">${f("shop_name","Shop name (price footer)","My Shop")}${pk("bullet")}${pk("oos_emoji")}
+${f("idle_seconds","Seconds before the bot starts the order flow","300",'inputmode="numeric"')}${f("upi_id","UPI ID","name@upi")}${f("upi_name","UPI display name","")}${f("crypto_address","Crypto address (sent to crypto buyers)","")}
+<label>Ticket category (where new tickets are created)</label><select id="s-ticket_category_id"><option value="">Default from the bot's .env</option>${(m.categories||[]).map(c=>`<option value="${c.id}" ${s.ticket_category_id===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select>
+<button class="btn pri" data-a="set-save" style="margin-top:10px;width:100%">Save settings</button></div>
+<p class="mut">Blank fields use the values from the bot's .env file. The bot token and Gemini key stay in the .env file for safety.</p>`}
+
+/* emoji picker */
+function openPick(cb){pickCb=cb;const L=((S.meta||{}).emojis||[]);const d=document.createElement("div");d.id="pick";
+  d.innerHTML=`<div><div class="row"><b class="grow">Pick an emoji</b><button class="lnk" data-a="pick-close">Close</button></div><input id="pq" placeholder="Search"><div class="emg" id="pg"></div></div>`;
+  document.body.appendChild(d);const draw=()=>{const q=$("#pq").value.toLowerCase();$("#pg").innerHTML=L.filter(e=>e.name.toLowerCase().includes(q)).map(e=>`<button data-a="pick-set" data-s="${esc(e.str)}">${em(e.str)}<span>${esc(e.name)}</span></button>`).join("")||'<span class="mut">No emojis found.</span>'};
+  $("#pq").oninput=draw;draw()}
+
+/* events */
+document.addEventListener("input",e=>{const t=e.target,f=t.dataset&&t.dataset.f;if(!f||!ed)return;
+  const o=t.dataset.i!==undefined?ed.cat.items[+t.dataset.i]:ed.cat;o[f]=t.type==="checkbox"?t.checked:t.value});
+document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.id==="pw")act("login")});
+document.addEventListener("click",e=>{const b=e.target.closest("[data-a]");if(b)act(b.dataset.a,b)});
+const val=id=>($("#"+id)||{}).value||"";
+
+async function act(a,b){const D=b?b.dataset:{};
+  if(a==="login")return run(async()=>{await api("login",{password:val("pw")});await load();render()}).then(()=>{});
+  if(a==="logout"){await fetch("/api",{method:"POST",headers:{"Content-Type":"application/json"},body:'{"op":"logout"}'});S=null;return login()}
+  if(a==="tab"){tab=D.t;ed=null;return render()}
+  if(a==="ed-cancel"){ed=null;return render()}
+  if(a==="pick-close"){$("#pick").remove();return}
+  if(a==="pick"){return openPick(s=>{const i=$("#"+D.t);i.value=s;i.dispatchEvent(new Event("input",{bubbles:true}))})}
+  if(a==="pick-set"){const cb=pickCb;$("#pick").remove();if(cb)cb(D.s);return}
+  if(a==="copy"){try{await navigator.clipboard.writeText(D.s);toast("Copied "+D.s)}catch{toast(D.s)}return}
+  const reload=async()=>{await load();render()};
+  /* catalog */
+  if(a==="cat-new"){ed={kind:"cat",old:null,cat:{name:"",desc:"",emoji:"",items:[]}};return render()}
+  if(a==="cat-edit"){const c=JSON.parse(JSON.stringify(S.catalog[+D.i]));ed={kind:"cat",old:c.name,cat:c};return render()}
+  if(a==="cat-up"||a==="cat-dn"){const L=S.catalog.map(c=>c.name),i=+D.i,j=a==="cat-up"?i-1:i+1;if(j<0||j>=L.length)return;[L[i],L[j]]=[L[j],L[i]];
+    return run(async()=>{await api("reorder",{key:"catalog",names:L});await reload()})}
+  if(a==="item-add"){ed.cat.items.push({name:"",price:"",stock:-1,per:1,desc:""});return render()}
+  if(a==="item-del"){ed.cat.items.splice(+D.i,1);return render()}
+  if(a==="bulk"){ed.bulk=ed.bulk!=null?null:ed.cat.items.map(itemLine).join("\n");return render()}
+  if(a==="bulk-apply"){try{const old=Object.fromEntries(ed.cat.items.map(i=>[String(i.name).toLowerCase(),i]));
+      ed.cat.items=val("bulk").split("\n").filter(l=>l.trim()).map((l,k)=>{try{const it=parseLine(l);const o=old[it.name.toLowerCase()];if(o&&o.desc)it.desc=o.desc;return it}catch(x){throw new Error("Line "+(k+1)+": "+x)}});
+      ed.bulk=null;render()}catch(x){toast(x.message,true)}return}
+  if(a==="cat-save"){if(ed.bulk!=null){await act("bulk-apply");if(ed.bulk!=null)return}}
+  if(a==="cat-save")return run(async()=>{await saveCat();ed=null;await reload()},"Saved. The bot updates the panels in a few seconds.");
+  if(a==="cat-del"){if(!confirm("Delete this category and all its products?"))return;return run(async()=>{await api("remove",{key:"catalog",name:ed.old});ed=null;await reload()},"Deleted.")}
+  /* ticket categories */
+  if(a==="tcat-new"){ed={kind:"tcat",old:null,cat:{name:"",desc:"",emoji:"",price:"",per:1000,unit:"units",min:"",auto_flow:false}};return render()}
+  if(a==="tcat-edit"){const c=JSON.parse(JSON.stringify(S.categories[+D.i]));ed={kind:"tcat",old:c.name,cat:c};return render()}
+  if(a==="tcat-save")return run(async()=>{await saveTcat();ed=null;await reload()},"Saved.");
+  if(a==="tcat-del"){if(!confirm("Delete this category?"))return;return run(async()=>{await api("remove",{key:"categories",name:ed.old});ed=null;await reload()},"Deleted.")}
+  /* panels */
+  if(a==="post-ticket")return cmd({type:"post_ticket_panel",channel_id:val("tp-ch"),title:val("tp-title"),description:val("tp-desc")},"Posting the ticket panel…");
+  if(a==="post-catalog")return cmd({type:"post_catalog_panel",channel_id:val("cp-ch"),title:val("cp-title"),description:val("cp-desc"),thumbnail:val("cp-th"),footer:val("cp-ft")},"Posting the catalog panel…");
+  if(a==="panel-del"){if(!confirm("Delete this panel message in Discord?"))return;return cmd({type:"delete_panel",kind:D.k,message_id:D.id},"Deleting…")}
+  if(a==="panels-refresh")return cmd({type:"refresh_panels"},"Refreshing every panel…");
+  if(a==="meta-refresh")return cmd({type:"refresh_meta"},"Asked the bot to resend channels and emojis.");
+  /* tickets */
+  if(a==="tk-verify"){if(!confirm("Mark this payment as verified and tell the buyer?"))return;return cmd({type:"verify_ticket",channel_id:D.id},"Verifying…")}
+  if(a==="tk-close"){if(!confirm("Close and delete this ticket channel?"))return;return cmd({type:"close_ticket",channel_id:D.id},"Closing…")}
+  if(a==="tk-msg"){const t=prompt("Message to send in the ticket:");if(t)return cmd({type:"send_message",channel_id:D.id,text:t},"Message queued.");return}
+  /* settings */
+  if(a==="set-save"){const v={};["shop_name","bullet","oos_emoji","idle_seconds","upi_id","upi_name","crypto_address","ticket_category_id"].forEach(k=>v[k]=val("s-"+k));
+    return run(async()=>{await api("settings",{value:v});await reload()},"Settings saved. The bot applies them in a few seconds.")}
+}
+
+/* live refresh (only when nothing is being edited) */
+setInterval(async()=>{if(!S||document.hidden||ed||$("#pick"))return;const ae=document.activeElement;if(ae&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName))return;
+  try{if(await load())render()}catch{}},5000);
+(async()=>{try{if(await load())render();else login()}catch(e){login(e.message)}})();
+</script>
+</body>
+</html>
