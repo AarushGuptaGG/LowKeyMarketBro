@@ -15,9 +15,9 @@ const RTOK = env("UPSTASH_REDIS_REST_TOKEN", "KV_REST_API_TOKEN");
 const PASSWORD = env("ADMIN_PASSWORD");
 const SECRET = env("SESSION_SECRET") || PASSWORD;
 
-const STATE_KEYS = ["categories", "catalog", "panels", "catalog_panels", "settings", "tickets", "orders", "meta", "log"];
+const STATE_KEYS = ["categories", "catalog", "panels", "catalog_panels", "settings", "tickets", "orders", "disputes", "meta", "log"];
 const LISTS = ["catalog", "categories"];
-const SETTING_KEYS = ["shop_name", "cart_emoji", "bullet", "oos_emoji", "idle_seconds", "upi_id", "upi_name", "crypto_address", "ticket_category_id", "usd_rate", "low_stock_threshold", "rules_text", "proofs_channel_id", "vouch_channel_id"];
+const SETTING_KEYS = ["shop_name", "cart_emoji", "bullet", "oos_emoji", "idle_seconds", "upi_id", "upi_name", "crypto_address", "ticket_category_id", "usd_rate", "low_stock_threshold", "rules_text", "proofs_channel_id", "vouch_channel_id", "ticket_cooldown_seconds", "repeat_discount_orders", "repeat_discount_percent", "assistant_enabled", "assistant_persona"];
 const CMD_TYPES = ["post_ticket_panel", "post_catalog_panel", "delete_panel", "refresh_panels",
   "verify_ticket", "close_ticket", "send_message", "refresh_meta"];
 
@@ -128,7 +128,7 @@ module.exports = async (req, res) => {
     }
     if (op === "settings") {
       const v = body.value || {}, out = {};
-      SETTING_KEYS.forEach((k) => { if (k in v) out[k] = String(v[k] ?? "").trim().slice(0, k === "rules_text" ? 1500 : 300); });
+      SETTING_KEYS.forEach((k) => { if (k in v) out[k] = String(v[k] ?? "").trim().slice(0, ["rules_text", "assistant_persona"].includes(k) ? 1500 : 300); });
       await pipe([["SET", "tb:settings", JSON.stringify(out)], ["INCR", "tb:rev"]]);
       return res.json({ ok: true });
     }
