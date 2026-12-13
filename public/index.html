@@ -218,6 +218,8 @@ ${f("idle_seconds","Seconds before the bot starts the order flow","300",'inputmo
 <label>Rules shown in every new ticket (optional)</label><textarea id="s-rules_text" placeholder="No refunds once delivered. Results aren't guaranteed against Discord's own detection.">${esc(s.rules_text||"")}</textarea>
 <label>Proofs channel (posts "NEW ORDER COMPLETED" after every delivery)</label><select id="s-proofs_channel_id"><option value="">Off</option>${co}</select>
 <label>Vouch channel (buyer is asked to post a vouch here after delivery)</label><select id="s-vouch_channel_id"><option value="">Off</option>${co}</select>
+<label class="chk"><input type="checkbox" id="s-assistant_enabled" ${s.assistant_enabled!=="false"?"checked":""}> Private assistant chat (replies to you only -- @mention the bot, or DM it, in any channel)</label>
+<label>Assistant persona (how it talks to you)</label><textarea id="s-assistant_persona" placeholder="You are the founder's supportive co-founder and best friend...">${esc(s.assistant_persona||"")}</textarea>
 <label>Ticket category (where new tickets are created)</label><select id="s-ticket_category_id"><option value="">Default from the bot's .env</option>${(m.categories||[]).map(c=>`<option value="${c.id}" ${s.ticket_category_id===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select>
 <button class="btn pri" data-a="set-save" style="margin-top:10px;width:100%">Save settings</button></div>
 <p class="mut">Blank fields use the values from the bot's .env file. The bot token and Gemini key stay in the .env file for safety.</p>`}
@@ -295,6 +297,8 @@ async function act(a,b){const D=b?b.dataset:{};
   if(a==="tk-msg"){const t=prompt("Message to send in the ticket:");if(t)return cmd({type:"send_message",channel_id:D.id,text:t},"Message queued.");return}
   /* settings */
   if(a==="set-save"){const v={};["shop_name","cart_emoji","bullet","oos_emoji","idle_seconds","upi_id","upi_name","crypto_address","ticket_category_id","usd_rate","low_stock_threshold","rules_text","proofs_channel_id","vouch_channel_id"].forEach(k=>v[k]=val("s-"+k));
+    v.assistant_enabled=$("#s-assistant_enabled").checked?"true":"false";
+    v.assistant_persona=val("s-assistant_persona");
     return run(async()=>{await api("settings",{value:v});await reload()},"Settings saved. The bot applies them in a few seconds.")}
 }
 
